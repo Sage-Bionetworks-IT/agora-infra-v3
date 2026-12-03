@@ -3,6 +3,7 @@ from os import environ
 import aws_cdk as cdk
 from aws_cdk import aws_ec2 as ec2
 
+from src.container_health_check import java_health_check, node_health_check
 from src.ecs_stack import EcsStack
 from src.helpers.github_helpers import get_image_version, get_short_commit_sha
 from src.load_balancer_stack import LoadBalancerStack
@@ -29,6 +30,8 @@ match environment:
             "GTM_ENABLED": "true",
             "GTM_CONTAINER_ID": "GTM-WHXXVWKC",
             "SENTRY_TRACES_SAMPLE_RATE": "1.0",
+            # TODO(EX-326): turn on with the release bump that includes the api-next health-check binary
+            "API_NEXT_HEALTH_CHECK_ENABLED": False,
         }
     case "stage":
         environment_variables = {
@@ -41,6 +44,8 @@ match environment:
             "GTM_ENABLED": "false",
             "GTM_CONTAINER_ID": "",
             "SENTRY_TRACES_SAMPLE_RATE": "1.0",
+            # TODO(EX-326): turn on with the release bump that includes the api-next health-check binary
+            "API_NEXT_HEALTH_CHECK_ENABLED": False,
         }
     case "dev":
         environment_variables = {
@@ -53,6 +58,7 @@ match environment:
             "GTM_ENABLED": "false",
             "GTM_CONTAINER_ID": "",
             "SENTRY_TRACES_SAMPLE_RATE": "1.0",
+            "API_NEXT_HEALTH_CHECK_ENABLED": True,
         }
     case _:
         valid_envs_str = ",".join(VALID_ENVIRONMENTS)
@@ -68,6 +74,8 @@ ghcr_package_version = environment_variables["GHCR_PACKAGE_VERSION"]
 docdb_master_username = "master"
 mongodb_port = 27017
 vpn_cidr = "10.1.0.0/16"
+app_port = 4200
+api_port = 3333
 
 # Resolve image tags for each service
 app_version = get_image_version("agora-app", ghcr_package_version)
@@ -154,7 +162,7 @@ load_balancer_stack = LoadBalancerStack(
 api_props = ServiceProps(
     container_name="agora-api",
     container_location=f"ghcr.io/sage-bionetworks/agora-api:{api_version}",
-    container_port=3333,
+    container_port=api_port,
     container_memory_reservation=2048,
     container_env_vars={
         "NODE_ENV": "development",
@@ -173,6 +181,7 @@ api_props = ServiceProps(
     ],
     auto_scale_min_capacity=environment_variables["AUTO_SCALE_CAPACITY"]["min"],
     auto_scale_max_capacity=environment_variables["AUTO_SCALE_CAPACITY"]["max"],
+    container_healthcheck=node_health_check(api_port),
 )
 api_stack = ServiceStack(
     scope=cdk_app,
@@ -211,6 +220,11 @@ api_next_props = ServiceProps(
     ],
     auto_scale_min_capacity=environment_variables["AUTO_SCALE_CAPACITY"]["min"],
     auto_scale_max_capacity=environment_variables["AUTO_SCALE_CAPACITY"]["max"],
+    container_healthcheck=(
+        java_health_check()
+        if environment_variables["API_NEXT_HEALTH_CHECK_ENABLED"]
+        else None
+    ),
 )
 api_next_stack = ServiceStack(
     scope=cdk_app,
@@ -228,7 +242,7 @@ api_next_stack.service.connections.allow_to_default_port(
 app_props = ServiceProps(
     container_name="agora-app",
     container_location=f"ghcr.io/sage-bionetworks/agora-app:{app_version}",
-    container_port=4200,
+    container_port=app_port,
     container_memory_reservation=1024,
     container_env_vars={
         "APP_VERSION": app_version,
@@ -244,6 +258,7 @@ app_props = ServiceProps(
     container_secrets=[app_sentry_dsn_secret],
     auto_scale_min_capacity=environment_variables["AUTO_SCALE_CAPACITY"]["min"],
     auto_scale_max_capacity=environment_variables["AUTO_SCALE_CAPACITY"]["max"],
+    container_healthcheck=node_health_check(app_port),
 )
 app_stack = ServiceStack(
     scope=cdk_app,
