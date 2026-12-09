@@ -30,8 +30,6 @@ match environment:
             "GTM_ENABLED": "true",
             "GTM_CONTAINER_ID": "GTM-WHXXVWKC",
             "SENTRY_TRACES_SAMPLE_RATE": "1.0",
-            # TODO(EX-326): turn on with the release bump that includes the api-next health-check binary
-            "API_NEXT_HEALTH_CHECK_ENABLED": False,
         }
     case "stage":
         environment_variables = {
@@ -44,8 +42,6 @@ match environment:
             "GTM_ENABLED": "false",
             "GTM_CONTAINER_ID": "",
             "SENTRY_TRACES_SAMPLE_RATE": "1.0",
-            # TODO(EX-326): turn on with the release bump that includes the api-next health-check binary
-            "API_NEXT_HEALTH_CHECK_ENABLED": False,
         }
     case "dev":
         environment_variables = {
@@ -58,7 +54,6 @@ match environment:
             "GTM_ENABLED": "false",
             "GTM_CONTAINER_ID": "",
             "SENTRY_TRACES_SAMPLE_RATE": "1.0",
-            "API_NEXT_HEALTH_CHECK_ENABLED": True,
         }
     case _:
         valid_envs_str = ",".join(VALID_ENVIRONMENTS)
@@ -220,11 +215,7 @@ api_next_props = ServiceProps(
     ],
     auto_scale_min_capacity=environment_variables["AUTO_SCALE_CAPACITY"]["min"],
     auto_scale_max_capacity=environment_variables["AUTO_SCALE_CAPACITY"]["max"],
-    container_healthcheck=(
-        java_health_check()
-        if environment_variables["API_NEXT_HEALTH_CHECK_ENABLED"]
-        else None
-    ),
+    container_healthcheck=java_health_check(),
 )
 api_next_stack = ServiceStack(
     scope=cdk_app,
